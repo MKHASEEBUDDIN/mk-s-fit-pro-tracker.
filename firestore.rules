@@ -1,0 +1,67 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+    function myRole() {
+      return isSignedIn()
+        ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role
+        : null;
+    }
+    function isAdmin() { return myRole() == 'admin'; }
+    function isTrainer() { return myRole() == 'trainer'; }
+
+    // ---- USERS ----
+    match /users/{uid} {
+      allow read: if isOwner(uid) || isAdmin() || isTrainer();
+      allow create: if isOwner(uid);
+      allow update: if isOwner(uid) || isAdmin();
+      allow delete: if isAdmin();
+    }
+
+    // ---- WORKOUT CATALOG (read-only for users, editable by admins) ----
+    match /workouts/{workoutId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+    match /exercises/{exerciseId} {
+      allow read: if isSignedIn();
+      allow write: if isAdmin();
+    }
+
+    // ---- PER-USER DATA: only the owner (or admin/trainer for read) ----
+    match /workoutHistory/{docId} {
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin() || isTrainer());
+      allow update, delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+    }
+    match /progress/{docId} {
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      allow read: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin() || isTrainer());
+      allow update, delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+    }
+    match /measurements/{docId} {
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      allow read, update, delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+    }
+    match /nutrition/{docId} {
+      allow create: if isSignedIn() && request.resource.data.userId == request.auth.uid;
+      allow read, update, delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+    }
+    match /water/{docId} {
+      allow read, write: if isSignedIn() && docId.matches(request.auth.uid + '_.*');
+    }
+    match /notifications/{docId} {
+      allow create: if isSignedIn();
+      allow read, update, delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+    }
+    match /subscriptions/{uid} {
+      allow read, write: if isOwner(uid) || isAdmin();
+    }
+  }
+}
